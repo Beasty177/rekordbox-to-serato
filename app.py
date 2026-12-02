@@ -19,11 +19,12 @@ from rb_to_serato import (
     PlaylistView,
     TrackView,
     commit,
+    drive_title,
     inspect_drive,
+    is_removable,
     library_drives,
     load_playlists,
     read_analysis,
-    volume_label,
 )
 
 BG = "#090909"
@@ -312,7 +313,11 @@ class App(tk.Tk):
                 pass
 
     def _wheel(self, event) -> None:
-        self.list_canvas.yview_scroll(int(-event.delta / 120), "units")
+        if sys.platform == "darwin":
+            step = -1 if event.delta > 0 else 1
+        else:
+            step = int(-event.delta / 120) or (-1 if event.delta > 0 else 1)
+        self.list_canvas.yview_scroll(step, "units")
 
     def _close(self) -> None:
         if self.writing and not messagebox.askyesno("Close", "A transfer is still running. Close the window?"):
@@ -368,9 +373,7 @@ class App(tk.Tk):
             self.status.configure(text="No rekordbox library found.")
             return
         for drive in self.drives:
-            label = volume_label(drive)
-            letter = drive.drive or str(drive)
-            text = f"{letter}  {label}".strip()
+            text = drive_title(drive)
             button = tk.Button(
                 self.drive_box,
                 text=text,
@@ -386,7 +389,7 @@ class App(tk.Tk):
         if choice is None and self.drive in self.drives:
             choice = self.drive
         if choice is None:
-            removable = [drive for drive in self.drives if ctypes.windll.kernel32.GetDriveTypeW(str(drive)) == 2]
+            removable = [drive for drive in self.drives if is_removable(drive)]
             choice = removable[0] if removable else self.drives[0]
         self.choose_drive(choice)
 

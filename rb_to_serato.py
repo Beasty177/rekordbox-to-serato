@@ -275,11 +275,16 @@ def read_analysis(directory: Path) -> tuple[list[Tempo], list[HotCue], list[HotC
     return grid, cues, loops
 
 
-def drive_relative(stored: str) -> str:
+def drive_relative(stored: str, drive: Path | None = None) -> str:
     text = (stored or "").replace("\\", "/").strip()
     if len(text) >= 2 and text[1] == ":":
         text = text[2:]
-    return text.lstrip("/")
+    text = text.lstrip("/")
+    if drive is not None:
+        root = str(drive).replace("\\", "/").lstrip("/").rstrip("/")
+        if root and (text == root or text.lower().startswith(root.lower() + "/")):
+            text = text[len(root) :].lstrip("/")
+    return text
 
 
 def safe_part(name: str) -> str:
@@ -391,7 +396,7 @@ def _track_row(content) -> dict:
 
 
 def resolve_anlz(drive: Path, stored: str, cache: dict[str, Path]) -> Path | None:
-    relative = drive_relative(stored)
+    relative = drive_relative(stored, drive)
     if relative:
         candidate = drive / relative
         if candidate.is_dir() or candidate.is_file():
@@ -405,7 +410,7 @@ def resolve_anlz(drive: Path, stored: str, cache: dict[str, Path]) -> Path | Non
         try:
             anlz = AnlzFile.parse_file(dat)
             if "PPTH" in anlz:
-                cache[drive_relative(anlz.get_tag("PPTH").path).lower()] = dat.parent
+                cache[drive_relative(anlz.get_tag("PPTH").path, drive).lower()] = dat.parent
         except Exception:
             continue
     return None
@@ -417,7 +422,7 @@ def anlz_for_track(drive: Path, track: dict, cache: dict[str, Path]) -> Path | N
         return found
     if not cache and (drive / "PIONEER" / "USBANLZ").is_dir():
         resolve_anlz(drive, "", cache)
-    return cache.get(drive_relative(track["path"]).lower())
+    return cache.get(drive_relative(track["path"], drive).lower())
 
 
 @dataclass
@@ -464,7 +469,11 @@ class CommitResult:
 
 
 def library_drives() -> list[Path]:
-    """Fixed and removable disks that contain a Rekordbox OneLibrary export."""
+    """Disks that contain a Rekordbox OneLibrary export."""
+    if sys.platform == "darwin":
+        return _mac_volumes()
+    if sys.platform != "win32":
+        return []
     kernel = ctypes.windll.kernel32
     previous_mode = kernel.SetErrorMode(0x0001)
     found: list[Path] = []
@@ -491,10 +500,42 @@ def library_drives() -> list[Path]:
     return found
 
 
+def _mac_volumes() -> list[Path]:
+    root = Path("/Volumes")
+    found: list[Path] = []
+    if not root.is_dir():
+        return found
+    for child in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
+        if child.name.startswith("."):
+            continue
+        try:
+            if (child / "PIONEER" / "rekordbox" / "exportLibrary.db").is_file():
+                found.append(child)
+        except OSError:
+            continue
+    return found
+
+
+def is_removable(drive: Path) -> bool:
+    if sys.platform != "win32":
+        return True
+    return ctypes.windll.kernel32.GetDriveTypeW(str(drive)) == 2
+
+
 def volume_label(drive: Path) -> str:
+    if sys.platform != "win32":
+        return drive.name
     buf = ctypes.create_unicode_buffer(261)
     ok = ctypes.windll.kernel32.GetVolumeInformationW(str(drive), buf, 261, None, None, None, None, 0)
     return buf.value.strip() if ok and buf.value else ""
+
+
+def drive_title(drive: Path) -> str:
+    label = volume_label(drive)
+    if sys.platform == "win32":
+        letter = drive.drive or str(drive)
+        return f"{letter}  {label}".strip()
+    return label or str(drive)
 
 
 def _unique_filename(filename: str, used: set[str]) -> str:
@@ -532,7 +573,7 @@ def inspect_drive(drive: Path, *, with_history: bool = False, playlist_filter: s
     position: dict[str, int] = {}
     for playlist in playlists:
         for track in playlist["tracks"]:
-            relative = drive_relative(track["path"])
+            relative = drive_relative(track["path"], drive)
             key = str(drive / relative).lower()
             if key not in position:
                 position[key] = len(order)
@@ -571,7 +612,7 @@ def inspect_drive(drive: Path, *, with_history: bool = False, playlist_filter: s
     for playlist in playlists:
         rows = []
         for track in playlist["tracks"]:
-            relative = drive_relative(track["path"])
+            relative = drive_relative(track["path"], drive)
             rows.append(analyzed[str(drive / relative).lower()])
         filename = _unique_filename(crate_filename(playlist["names"]), used_names)
         used_names.add(filename)
@@ -692,6 +733,9 @@ def self_test() -> int:
     blob = crate_bytes(["MUSIC/A.mp3", "MUSIC/B.mp3"])
     assert parse_crate_paths(blob) == ["MUSIC/A.mp3", "MUSIC/B.mp3"]
     assert blob.startswith(b"vrsn")
+    assert drive_relative(r"D:\MUSIC\a.mp3", Path("D:/")) == "MUSIC/a.mp3"
+    assert drive_relative("/MUSIC/a.mp3", Path("/Volumes/STICK")) == "MUSIC/a.mp3"
+    assert drive_relative("/Volumes/STICK/MUSIC/a.mp3", Path("/Volumes/STICK")) == "MUSIC/a.mp3"
 
     import shutil
     import subprocess
