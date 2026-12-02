@@ -1,0 +1,22 @@
+Сборка Rekordbox to Serato на Mac
+
+С этого компьютера Windows приложение для Mac не собирается. Делать на самом Mac.
+
+1. Поставить Python 3.11 или новее с python.org. В Терминале должно открываться python3.
+2. Скачать эту папку. Когда репозиторий будет на GitHub:
+   git clone <адрес репозитория>
+   cd rekordbox-to-serato
+3. Проверить окно без сборки:
+   pip3 install -r requirements.txt
+   python3 app.py
+4. Собрать приложение:
+   pip3 install -r requirements-build.txt
+   sh build_mac.sh
+5. Готовый файл: dist/Rekordbox to Serato.app
+   Перетащить его на рабочий стол или в Программы.
+   Иконка Beasty ставится сама, если на Mac есть sips и iconutil. Они входят в систему.
+
+Флешка должна быть записана rekordbox и содержать PIONEER/rekordbox/exportLibrary.db.
+Программа берёт её из /Volumes и пишет крейты в /Volumes/<имя>/_Serato_/Subcrates.
+Порядок треков, точки и сетка копируются. Музыка не переносится и не перекодируется.
+Уже существующий крейт и уже стоящие точки Serato не затираются, пока это отдельно не включить.
